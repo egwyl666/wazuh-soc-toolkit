@@ -9,6 +9,7 @@ Author: Egwyl666
 """
 
 import csv
+import ipaddress
 import os
 from datetime import datetime
 
@@ -29,9 +30,6 @@ INDEXER_USER = os.environ.get("WAZUH_INDEXER_USER", "admin")
 INDEXER_PASS = os.environ.get("WAZUH_INDEXER_PASS")
 
 ABUSEIPDB_KEY = os.environ.get("ABUSEIPDB_API_KEY")
-
-PRIVATE_PREFIXES = ("192.168.", "10.", "172.16.", "172.17.", "172.18.",
-                     "172.19.", "172.2", "172.3", "127.", "::1")
 
 
 def get_alerts(limit: int = 20) -> dict:
@@ -90,18 +88,31 @@ def parse_alerts(raw_response: dict) -> list[dict]:
     return parsed
 
 
+def parse_ip(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Parse an address from an event. IPv4-mapped IPv6 (::ffff:1.2.3.4), which
+    Windows logs often contain, becomes plain IPv4. None if it is not an IP."""
+    try:
+        ip = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return None
+    return getattr(ip, "ipv4_mapped", None) or ip
+
+
 def check_abuseipdb(ip: str | None, api_key: str) -> str:
-    """Check IP reputation against AbuseIPDB. Skips private/loopback ranges
-    to avoid wasting API quota on addresses that will never be listed."""
+    """Check IP reputation against AbuseIPDB. Skips every range that is not
+    publicly routable (private, loopback, link-local, CGNAT, ...) to avoid wasting API quota on addresses that will never be listed."""
     if not ip:
         return "no IP"
-    if ip.startswith(PRIVATE_PREFIXES):
+    address = parse_ip(ip)
+    if address is None:
+        return "not an IP address — skip"
+    if not address.is_global:
         return "internal/private IP — skip"
     if not api_key:
         return "no API key configured"
 
     headers = {"Key": api_key, "Accept": "application/json"}
-    params = {"ipAddress": ip, "maxAgeInDays": 90}
+    params = {"ipAddress": str(address), "maxAgeInDays": 90}
     response = requests.get(
         "https://api.abuseipdb.com/api/v2/check",
         headers=headers,

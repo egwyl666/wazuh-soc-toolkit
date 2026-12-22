@@ -20,7 +20,8 @@ endpoint), used to detect and report on a live simulated password spray attack
    store the source IP under `data.win.eventdata.ipAddress`, Linux/syslog events under
    `data.srcip`. The tool checks both paths and filters out loopback/internal noise.
 3. **Enriches external IPs** via the [AbuseIPDB](https://www.abuseipdb.com/) API,
-   skipping private ranges (`192.168.x`, `10.x`, `172.16-31.x`, `127.x`, `::1`) to avoid
+   skipping every address that is not publicly routable (private, loopback, link-local,
+   carrier-grade NAT; IPv4 and IPv6) to avoid
    wasting API quota on addresses that will never be listed.
 4. **Exports a timestamped CSV report** for documentation, ticketing, or IR write-ups.
 
